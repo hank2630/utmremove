@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>移除追蹤參數</title>
+  <style>
+    body {
+      max-width: 720px;
+      margin: 40px auto;
+      padding: 0 16px;
+      font-family: system-ui, sans-serif;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 8px;
+      font-weight: 600;
+    }
+
+    input,
+    button {
+      box-sizing: border-box;
+      font: inherit;
+    }
+
+    #urlInput {
+      width: 100%;
+      padding: 10px;
+    }
+
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    button {
+      padding: 9px 14px;
+      cursor: pointer;
+    }
+
+    #output {
+      min-height: 24px;
+      margin: 12px 0 24px;
+      padding: 12px;
+      background: #f5f5f5;
+      border-radius: 4px;
+      overflow-wrap: anywhere;
+    }
+
+    #customParameters {
+      margin-top: 10px;
+    }
+
+    .parameter-row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 8px;
+    }
+
+    .parameter-row input {
+      flex: 1;
+      min-width: 0;
+      padding: 9px;
+    }
+
+    .remove-button {
+      color: #b00020;
+    }
+
+    @media (max-width: 480px) {
+      .actions button {
+        flex: 1;
+      }
+    }
+  </style>
+</head>
+<body>
+  <h1>移除追蹤參數</h1>
+
+  <label for="urlInput">網址</label>
+  <input
+    id="urlInput"
+    type="url"
+    placeholder="https://example.com/page?utm_source=x&id=123"
+  />
+
+  <div class="actions">
+    <button id="addParameterButton" type="button">＋ 新增參數</button>
+    <button id="cleanButton" type="button">移除追蹤參數</button>
+    <button id="copyButton" type="button">複製結果</button>
+  </div>
+
+  <div id="output" aria-live="polite">處理後的網址會顯示在這裡</div>
+
+  <section aria-labelledby="parametersHeading">
+    <h2 id="parametersHeading">自訂參數</h2>
+    <p>每一行輸入一個參數名稱。清單會保存在這個瀏覽器中。</p>
+    <div id="customParameters"></div>
+  </section>
+
+  <script>
+    const defaultParameters = [
+      "utm_source",
+      "utm_medium",
+      "utm_campaign",
+      "utm_term",
+      "utm_content",
+      "utm_id",
+      "utm_source_platform",
+      "utm_creative_format",
+      "utm_marketing_tactic",
+      "gclid",
+      "fbclid",
+      "msclkid"
+    ];
+
+    const storageKey = "url-cleaner-parameters";
+
+    const urlInput = document.querySelector("#urlInput");
+    const customParameters = document.querySelector("#customParameters");
+    const addParameterButton = document.querySelector("#addParameterButton");
+    const cleanButton = document.querySelector("#cleanButton");
+    const copyButton = document.querySelector("#copyButton");
+    const output = document.querySelector("#output");
+
+    function saveParameters() {
+      const parameters = [...customParameters.querySelectorAll("input")]
+        .map(input => input.value);
+
+      try {
+        localStorage.setItem(storageKey, JSON.stringify(parameters));
+      } catch {
+        // 若瀏覽器停用本機儲存，功能仍可使用，但不會保留清單。
+      }
+    }
+
+    function addParameter(value = "", insertAtTop = false) {
+      const row = document.createElement("div");
+      row.className = "parameter-row";
+
+      const input = document.createElement("input");
+      input.type = "text";
+      input.placeholder = "例如：campaign_id";
+      input.value = value;
+      input.setAttribute("aria-label", "自訂參數名稱");
+
+      const removeButton = document.createElement("button");
+      removeButton.type = "button";
+      removeButton.className = "remove-button";
+      removeButton.textContent = "刪除";
+      removeButton.setAttribute("aria-label", "刪除此參數");
+
+      input.addEventListener("input", saveParameters);
+
+      input.addEventListener("keydown", event => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          addParameter("", true);
+        }
+      });
+
+      removeButton.addEventListener("click", () => {
+        row.remove();
+        saveParameters();
+      });
+
+      row.append(input, removeButton);
+
+      if (insertAtTop) {
+        customParameters.prepend(row);
+        input.focus();
+        input.scrollIntoView({ behavior: "smooth", block: "center" });
+      } else {
+        customParameters.append(row);
+      }
+    }
+
+    function loadParameters() {
+      try {
+        const saved = localStorage.getItem(storageKey);
+
+        if (saved !== null) {
+          const parameters = JSON.parse(saved);
+
+          if (Array.isArray(parameters)) {
+            parameters.forEach(parameter => addParameter(String(parameter)));
+            return;
+          }
+        }
+      } catch {
+        // 若儲存資料無法讀取，改用預設參數。
+      }
+
+      defaultParameters.forEach(parameter => addParameter(parameter));
+      saveParameters();
+    }
+
+    addParameterButton.addEventListener("click", () => {
+      addParameter("", true);
+    });
+
+    cleanButton.addEventListener("click", () => {
+      try {
+        const url = new URL(urlInput.value.trim());
+
+        const parameters = new Set(
+          [...customParameters.querySelectorAll("input")]
+            .map(input => input.value.trim())
+            .filter(Boolean)
+        );
+
+        for (const parameter of parameters) {
+          url.searchParams.delete(parameter);
+        }
+
+        // 同時移除任何以 utm_ 開頭的參數。
+        for (const key of [...url.searchParams.keys()]) {
+          if (key.toLowerCase().startsWith("utm_")) {
+            url.searchParams.delete(key);
+          }
+        }
+
+        output.textContent = url.href.replace(/\?$/, "");
+      } catch {
+        output.textContent = "請輸入有效的網址，例如 https://example.com";
+      }
+    });
+
+    copyButton.addEventListener("click", async () => {
+      const result = output.textContent;
+
+      if (
+        !result ||
+        result === "處理後的網址會顯示在這裡" ||
+        result.startsWith("請輸入有效的網址")
+      ) {
+        return;
+      }
+
+      try {
+        await navigator.clipboard.writeText(result);
+        copyButton.textContent = "已複製";
+        setTimeout(() => {
+          copyButton.textContent = "複製結果";
+        }, 1500);
+      } catch {
+        output.textContent = `${result}\n（無法自動複製，請手動選取網址）`;
+      }
+    });
+
+    urlInput.addEventListener("keydown", event => {
+      if (event.key === "Enter") {
+        cleanButton.click();
+      }
+    });
+
+    loadParameters();
+  </script>
+</body>
+</html>
